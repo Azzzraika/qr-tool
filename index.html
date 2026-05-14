@@ -1,0 +1,1429 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Генератор и сканер QR-кодов. Быстро, офлайн, приватно.">
+  <title>QR Tool — Генератор и Сканер</title>
+  
+  <!-- Библиотеки: точные версии для воспроизводимости -->
+  <script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js" defer></script>  
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" defer></script>
+  
+  <style>
+    /* ============================================
+       1. CSS-ПЕРЕМЕННЫЕ (Design Tokens)
+       ============================================ */
+    :root {
+      --color-bg: #ffffff;
+      --color-surface: #f5f5f7;
+      --color-text: #1d1d1f;
+      --color-text-secondary: #6e6e73;
+      --color-border: #d2d2d7;
+      --color-accent: #0071e3;
+      --color-accent-hover: #0077ed;
+      --color-danger: #ff3b30;
+      --color-success: #34c759;
+      --color-warning: #ff9500;
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 20px;
+      --shadow-sm: 0 1px 2px rgba(0,0,0,0.04);
+      --shadow-md: 0 4px 16px rgba(0,0,0,0.08);
+      --transition: 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+      --font-stack: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --max-width: 640px;
+      --tap-size: 44px;
+    }
+
+    [data-theme="dark"] {
+      --color-bg: #000000;
+      --color-surface: #1c1c1e;
+      --color-text: #f5f5f7;
+      --color-text-secondary: #8e8e93;
+      --color-border: #38383a;
+      --color-accent: #0a84ff;
+      --color-accent-hover: #409cff;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --color-bg: #000000;
+        --color-surface: #1c1c1e;
+        --color-text: #f5f5f7;
+        --color-text-secondary: #8e8e93;
+        --color-border: #38383a;
+        --color-accent: #0a84ff;
+        --color-accent-hover: #409cff;
+      }
+    }
+
+    /* ============================================
+       2. БАЗОВЫЕ СТИЛИ + RESET
+       ============================================ */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      font-size: 16px;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      font-family: var(--font-stack);
+      background-color: var(--color-bg);
+      color: var(--color-text);
+      line-height: 1.5;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      transition: background-color var(--transition), color var(--transition);
+    }
+
+    /* Фокус-видимость для клавиатурной навигации */
+    :focus-visible {
+      outline: 3px solid var(--color-accent);
+      outline-offset: 2px;
+      border-radius: var(--radius-sm);
+    }
+
+    /* ============================================
+       3. LAYOUT (Mobile First)
+       ============================================ */
+    .app__header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background-color: rgba(var(--color-bg), 0.8);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border-bottom: 1px solid var(--color-border);
+      padding: 1rem;
+    }
+
+    .app__header-inner {
+      max-width: var(--max-width);
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .app__logo {
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--color-text);
+    }
+
+    .app__main {
+      flex: 1;
+      padding: 1rem;
+      max-width: var(--max-width);
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    /* ============================================
+       4. ТАБЫ (Accessible)
+       ============================================ */
+    .tabs__list {
+      display: flex;
+      gap: 0.5rem;
+      margin-bottom: 1.5rem;
+      background-color: var(--color-surface);
+      padding: 0.25rem;
+      border-radius: var(--radius-md);
+    }
+
+    .tabs__btn {
+      flex: 1;
+      min-height: var(--tap-size);
+      border: none;
+      background: transparent;
+      color: var(--color-text-secondary);
+      font-size: 1rem;
+      font-weight: 600;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: all var(--transition);
+      position: relative;
+    }
+
+    .tabs__btn[aria-selected="true"] {
+      background-color: var(--color-bg);
+      color: var(--color-text);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .tabs__panel {
+      display: none;
+      animation: fadeIn 0.3s ease;
+    }
+
+    .tabs__panel--active {
+      display: block;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ============================================
+       5. ФОРМЫ И ИНПУТЫ
+       ============================================ */
+    .field {
+      margin-bottom: 1rem;
+    }
+
+    .field__label {
+      display: block;
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: var(--color-text-secondary);
+      margin-bottom: 0.5rem;
+    }
+
+    .field__input,
+    .field__textarea {
+      width: 100%;
+      min-height: var(--tap-size);
+      padding: 0.75rem 1rem;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+      background-color: var(--color-surface);
+      color: var(--color-text);
+      font-size: 1rem;
+      font-family: inherit;
+      transition: border-color var(--transition), box-shadow var(--transition);
+    }
+
+    .field__textarea {
+      min-height: 120px;
+      resize: vertical;
+    }
+
+    .field__input:focus,
+    .field__textarea:focus {
+      border-color: var(--color-accent);
+      box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.15);
+    }
+
+    .field__row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1rem;
+    }
+
+    .field__color {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .field__color input[type="color"] {
+      width: 100%;
+      height: 44px;
+      padding: 4px;
+      background-color: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+      cursor: pointer;
+      appearance: none;
+      -webkit-appearance: none;
+    }
+
+    /* Убираем стандартные внутренние отступы браузера для color input */
+    .field__color input[type="color"]::-webkit-color-swatch-wrapper {
+      padding: 0;
+    }
+    .field__color input[type="color"]::-webkit-color-swatch {
+      border: none;
+      border-radius: calc(var(--radius-md) - 4px);
+    }
+
+    /* ============================================
+       6. КНОПКИ
+       ============================================ */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      min-height: var(--tap-size);
+      padding: 0.75rem 1.5rem;
+      border: none;
+      border-radius: var(--radius-md);
+      font-size: 1rem;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      transition: all var(--transition);
+      white-space: nowrap;
+    }
+
+    .btn--primary {
+      background-color: var(--color-accent);
+      color: #fff;
+    }
+
+    .btn--primary:hover {
+      background-color: var(--color-accent-hover);
+      transform: translateY(-1px);
+    }
+
+    .btn--primary:active {
+      transform: translateY(0);
+    }
+
+    .btn--secondary {
+      background-color: var(--color-surface);
+      color: var(--color-text);
+      border: 1px solid var(--color-border);
+    }
+
+    .btn--secondary:hover {
+      background-color: var(--color-border);
+    }
+
+    .btn--icon {
+      padding: 0.75rem;
+      aspect-ratio: 1;
+    }
+
+    .btn-group {
+      display: flex;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      margin-top: 1rem;
+    }
+
+    /* ============================================
+       7. QR-КАРТИНКА
+       ============================================ */
+    .preview {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1rem;
+      margin: 1.5rem 0;
+      padding: 2rem;
+      background-color: var(--color-surface);
+      border-radius: var(--radius-lg);
+      border: 2px dashed var(--color-border);
+      transition: border-color var(--transition);
+    }
+
+    .preview--ready {
+      border-style: solid;
+      border-color: var(--color-accent);
+      background-color: var(--color-bg);
+      box-shadow: var(--shadow-md);
+    }
+
+    .preview__canvas {
+      max-width: 100%;
+      height: auto;
+      border-radius: var(--radius-sm);
+    }
+
+    /* ============================================
+       8. DROPZONE (Сканер)
+       ============================================ */
+    .dropzone {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1rem;
+      padding: 3rem 1.5rem;
+      border: 2px dashed var(--color-border);
+      border-radius: var(--radius-lg);
+      background-color: var(--color-surface);
+      transition: all var(--transition);
+      cursor: pointer;
+      text-align: center;
+    }
+
+    .dropzone--dragover {
+      border-color: var(--color-accent);
+      background-color: rgba(0, 113, 227, 0.05);
+      transform: scale(1.02);
+    }
+
+    .dropzone__input {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+    }
+
+    .dropzone__icon {
+      width: 48px;
+      height: 48px;
+      color: var(--color-text-secondary);
+    }
+
+    .dropzone__text {
+      color: var(--color-text-secondary);
+      font-size: 0.9375rem;
+    }
+
+    .dropzone__text strong {
+      color: var(--color-accent);
+    }
+
+    /* ============================================
+       9. РЕЗУЛЬТАТ СКАНИРОВАНИЯ
+       ============================================ */
+    .result {
+      margin-top: 1.5rem;
+      padding: 1.25rem;
+      background-color: var(--color-surface);
+      border-radius: var(--radius-md);
+      border-left: 4px solid var(--color-success);
+      word-break: break-all;
+      display: none;
+    }
+
+    .result.is-visible {
+      display: block;
+      animation: fadeIn 0.3s ease;
+    }
+
+    .result__label {
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--color-text-secondary);
+      margin-bottom: 0.5rem;
+    }
+
+    .result__text {
+      font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 0.9375rem;
+      line-height: 1.6;
+      color: var(--color-text);
+    }
+
+    /* ============================================
+       10. ИСТОРИЯ
+       ============================================ */
+    .history {
+      margin-top: 2rem;
+    }
+
+    .history__title {
+      font-size: 1.125rem;
+      font-weight: 700;
+      margin-bottom: 1rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .history__list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    .history__item {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      padding: 1rem;
+      background-color: var(--color-surface);
+      border-radius: var(--radius-md);
+      border: 1px solid var(--color-border);
+      transition: transform var(--transition), box-shadow var(--transition);
+    }
+
+    .history__item:hover {
+      transform: translateX(4px);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .history__thumb {
+      width: 48px;
+      height: 48px;
+      border-radius: var(--radius-sm);
+      object-fit: contain;
+      background-color: var(--color-bg);
+      border: 1px solid var(--color-border);
+      flex-shrink: 0;
+    }
+
+    .history__info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .history__text {
+      font-size: 0.875rem;
+      color: var(--color-text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .history__meta {
+      font-size: 0.75rem;
+      color: var(--color-text-secondary);
+      margin-top: 0.25rem;
+    }
+
+    .history__actions {
+      display: flex;
+      gap: 0.5rem;
+    }
+
+    .history__empty {
+      text-align: center;
+      color: var(--color-text-secondary);
+      padding: 2rem;
+      font-size: 0.9375rem;
+    }
+
+    /* ============================================
+       11. TOAST УВЕДОМЛЕНИЯ
+       ============================================ */
+    .toast {
+      position: fixed;
+      bottom: 1.5rem;
+      left: 50%;
+      transform: translateX(-50%) translateY(100px);
+      padding: 0.875rem 1.5rem;
+      background-color: var(--color-text);
+      color: var(--color-bg);
+      border-radius: var(--radius-md);
+      font-weight: 600;
+      font-size: 0.9375rem;
+      box-shadow: var(--shadow-md);
+      opacity: 0;
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      z-index: 1000;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    .toast--visible {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .toast--success { background-color: var(--color-success); color: #fff; }
+    .toast--error { background-color: var(--color-danger); color: #fff; }
+    .toast--warning { background-color: var(--color-warning); color: #000; }
+
+    /* ============================================
+       12. УТИЛИТЫ
+       ============================================ */
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    .theme-toggle {
+      background: transparent;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+      width: var(--tap-size);
+      height: var(--tap-size);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      color: var(--color-text);
+      transition: all var(--transition);
+    }
+
+    .theme-toggle:hover {
+      background-color: var(--color-surface);
+    }
+
+    /* ============================================
+       13. МЕДИА-ЗАПРОСЫ (Desktop)
+       ============================================ */
+    /* Сетка всегда в 3 колонки */
+    .field__row {
+      display: grid;
+      grid-template-columns: 1.5fr 1fr 1fr; /* Размер чуть шире цветов */
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    /* Центрируем и стилизуем блоки с цветом как на картинке */
+    .field__color {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .field__color .field__label {
+      margin-bottom: 0;
+    }
+
+    .field__color input[type="color"] {
+      width: 100%;
+      height: 44px;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+      padding: 4px;
+      background: var(--color-surface);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ==========================================
+       HEADER
+       ========================================== -->
+  <header class="app__header">
+    <div class="app__header-inner">
+      <div class="app__logo" aria-label="QR Tool">QR Tool</div>
+      <button 
+        class="theme-toggle" 
+        id="themeToggle"
+        aria-label="Переключить тему"
+        title="Переключить тему"
+      >
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="5"/>
+          <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- ==========================================
+       MAIN
+       ========================================== -->
+  <main class="app__main">
+    
+    <!-- Табы -->
+    <div class="tabs" role="tablist" aria-label="Режимы работы">
+      <div class="tabs__list">
+        <button 
+          class="tabs__btn" 
+          role="tab" 
+          id="tab-generate"
+          aria-selected="true" 
+          aria-controls="panel-generate"
+          tabindex="0"
+        >
+          Генератор
+        </button>
+        <button 
+          class="tabs__btn" 
+          role="tab" 
+          id="tab-scan"
+          aria-selected="false" 
+          aria-controls="panel-scan"
+          tabindex="-1"
+        >
+          Сканер
+        </button>
+      </div>
+
+      <!-- Панель: Генератор -->
+      <section 
+        class="tabs__panel tabs__panel--active" 
+        role="tabpanel" 
+        id="panel-generate"
+        aria-labelledby="tab-generate"
+      >
+        <div class="field">
+          <label class="field__label" for="qrText">Текст или ссылка</label>
+          <textarea 
+            class="field__textarea" 
+            id="qrText" 
+            placeholder="Введите текст для QR-кода..."
+            aria-required="true"
+          ></textarea>
+        </div>
+
+        <div class="field__row">
+          <div class="field">
+            <label class="field__label" for="qrSize">Размер (px)</label>
+            <input 
+              type="number" 
+              class="field__input" 
+              id="qrSize" 
+              value="256" 
+            >
+          </div>
+          
+          <div class="field field__color">
+            <label class="field__label" for="qrColorDark">Цвет</label>
+            <input type="color" id="qrColorDark" value="#000000">
+          </div>
+          
+          <div class="field field__color">
+            <label class="field__label" for="qrColorLight">Фон</label>
+            <input type="color" id="qrColorLight" value="#ffffff">
+          </div>
+        </div>
+
+        <button class="btn btn--primary" id="btnGenerate" style="width: 100%;">
+          Сгенерировать QR-код
+        </button>
+
+        <!-- Превью -->
+        <div class="preview" id="preview" aria-live="polite" aria-atomic="true">
+          <p class="dropzone__text">QR-код появится здесь</p>
+        </div>
+
+        <div class="btn-group" id="generateActions" style="display: none;">
+          <button class="btn btn--primary" id="btnDownload">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            Скачать PNG
+          </button>
+          <button class="btn btn--secondary" id="btnCopyImage">
+            Копировать
+          </button>
+        </div>
+
+        <!-- История -->
+        <div class="history" id="historySection">
+          <div class="history__title">
+            <span>История</span>
+            <button class="btn btn--secondary" id="btnClearHistory" style="min-height: 36px; padding: 0.5rem 1rem; font-size: 0.875rem;">
+              Очистить
+            </button>
+          </div>
+          <div class="history__list" id="historyList" role="list">
+            <div class="history__empty">История пуста</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Панель: Сканер -->
+      <section 
+        class="tabs__panel" 
+        role="tabpanel" 
+        id="panel-scan"
+        aria-labelledby="tab-scan"
+        hidden
+      >
+        <div 
+          class="dropzone" 
+          id="dropzone"
+          role="button"
+          tabindex="0"
+          aria-label="Загрузить изображение для сканирования. Нажмите Enter или перетащите файл."
+        >
+          <input 
+            type="file" 
+            class="dropzone__input" 
+            id="fileInput" 
+            accept="image/*"
+            aria-label="Выбрать файл изображения"
+          >
+          <svg class="dropzone__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="17 8 12 3 7 8"/>
+            <line x1="12" y1="3" x2="12" y2="15"/>
+          </svg>
+          <p class="dropzone__text">
+            <strong>Нажмите</strong> или перетащите изображение с QR-кодом
+          </p>
+        </div>
+
+        <canvas id="scanCanvas" class="visually-hidden"></canvas>
+
+        <div class="result" id="scanResult" role="status" aria-live="polite">
+          <div class="result__label">Распознанный текст</div>
+          <div class="result__text" id="scanResultText"></div>
+          <div class="btn-group" style="margin-top: 1rem;">
+            <button class="btn btn--primary" id="btnCopyResult">Копировать текст</button>
+            <button class="btn btn--secondary" id="btnOpenLink" style="display: none;">Открыть ссылку</button>
+          </div>
+        </div>
+        <div class="history" id="scanHistorySection" style="margin-top: 2rem;">
+          <div class="history__title">
+            <span>История сканирований</span>
+            <button class="btn btn--secondary" id="btnClearScanHistory"
+              style="min-height: 36px; padding: 0.5rem 1rem; font-size: 0.875rem;">
+              Очистить
+            </button>
+          </div>
+          <div class="history__list" id="scanHistoryList" role="list">
+            <div class="history__empty">История пуста</div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Toast -->
+  <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- ==========================================
+       JAVASCRIPT (Модульная архитектура)
+       ========================================== -->
+  <script>
+    /**
+     * ============================================
+     * КОНФИГУРАЦИЯ И КОНСТАНТЫ
+     * ============================================
+     */
+    const CONFIG = Object.freeze({
+      STORAGE_KEY: 'qr_tool_history_v1',
+      SCAN_STORAGE_KEY: 'qr_tool_scan_history_v1',
+      MAX_HISTORY: 10,
+      DEFAULT_SIZE: 256,
+      DEFAULT_COLOR_DARK: '#000000',
+      DEFAULT_COLOR_LIGHT: '#ffffff',
+      TOAST_DURATION: 3000
+    });
+
+    /**
+     * ============================================
+     * STORAGE (Работа с localStorage)
+     * ============================================
+     */
+    class Storage {
+      static getHistory() {
+        try {
+          const raw = localStorage.getItem(CONFIG.STORAGE_KEY);
+          return raw ? JSON.parse(raw) : [];
+        } catch {
+          return [];
+        }
+      }
+
+      static saveHistory(history) {
+        try {
+          const trimmed = history.slice(0, CONFIG.MAX_HISTORY);
+          localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify(trimmed));
+          return true;
+        } catch {
+          return false;
+        }
+      }
+
+      static addItem(item) {
+        const history = this.getHistory();
+        // Убираем дубликаты по тексту
+        const filtered = history.filter(h => h.text !== item.text);
+        filtered.unshift(item);
+        return this.saveHistory(filtered);
+      }
+
+      static clear() {
+        localStorage.removeItem(CONFIG.STORAGE_KEY);
+      }
+
+      static getScanHistory() {
+        try {
+          const raw = localStorage.getItem(CONFIG.SCAN_STORAGE_KEY);
+          return raw ? JSON.parse(raw) : [];
+        } catch { return []; }
+      }
+
+      static addScanItem(item) {
+        const history = this.getScanHistory();
+        const filtered = history.filter(h => h.text !== item.text);
+        filtered.unshift(item);
+        const trimmed = filtered.slice(0, CONFIG.MAX_HISTORY);
+        try {
+          localStorage.setItem(CONFIG.SCAN_STORAGE_KEY, JSON.stringify(trimmed));
+        } catch {}
+      }
+
+      static clearScan() {
+        localStorage.removeItem(CONFIG.SCAN_STORAGE_KEY);
+      }
+    }
+
+    /**
+     * ============================================
+     * TOAST (Уведомления)
+     * ============================================
+     */
+    class Toast {
+      static show(message, type = 'info') {
+        const toast = document.getElementById('toast');
+        toast.textContent = message;
+        toast.className = `toast toast--${type}`;
+        
+        // Force reflow
+        void toast.offsetWidth;
+        
+        requestAnimationFrame(() => {
+          toast.classList.add('toast--visible');
+        });
+
+        setTimeout(() => {
+          toast.classList.remove('toast--visible');
+        }, CONFIG.TOAST_DURATION);
+      }
+    }
+
+    /**
+     * ============================================
+     * THEME (Управление темой)
+     * ============================================
+     */
+    class ThemeManager {
+      constructor() {
+        this.toggleBtn = document.getElementById('themeToggle');
+        this.html = document.documentElement;
+        this.init();
+      }
+
+      init() {
+        const saved = localStorage.getItem('qr_tool_theme');
+        const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+        
+        if (saved) {
+          this.html.setAttribute('data-theme', saved);
+        } else if (systemDark) {
+          this.html.setAttribute('data-theme', 'dark');
+        }
+
+        this.toggleBtn.addEventListener('click', () => this.toggle());
+      }
+
+      toggle() {
+        const current = this.html.getAttribute('data-theme');
+        const next = current === 'dark' ? 'light' : 'dark';
+        this.html.setAttribute('data-theme', next);
+        localStorage.setItem('qr_tool_theme', next);
+      }
+    }
+
+    /**
+     * ============================================
+     * QR GENERATOR
+     * ============================================
+     */
+    class QRGenerator {
+      constructor() {
+        this.preview = document.getElementById('preview');
+        this.actions = document.getElementById('generateActions');
+        this.currentDataUrl = null;
+        this.currentText = '';
+      }
+
+      generate(text, options = {}, onDone) {
+        if (!text.trim()) {
+          Toast.show('Введите текст для генерации', 'warning');
+          return;
+        }
+
+        const size      = parseInt(options.size) || CONFIG.DEFAULT_SIZE;
+        const colorDark  = options.colorDark  || CONFIG.DEFAULT_COLOR_DARK;
+        const colorLight = options.colorLight || CONFIG.DEFAULT_COLOR_LIGHT;
+
+        this.preview.innerHTML = '';
+        this.preview.classList.add('preview--ready');
+
+        const canvas = document.createElement('canvas');
+        canvas.classList.add('preview__canvas');
+        canvas.setAttribute('role', 'img');
+        canvas.setAttribute('aria-label', `QR-код для: ${text}`);
+        this.preview.appendChild(canvas);
+
+        QRCode.toCanvas(canvas, text, {
+          width: size,
+          margin: 2,
+          errorCorrectionLevel: 'H',
+          color: { dark: colorDark, light: colorLight }
+        }, (err) => {
+          if (err) {
+            console.error(err);
+            Toast.show('Ошибка генерации', 'error');
+            return;
+          }
+
+          this.currentDataUrl = canvas.toDataURL('image/png');
+          this.currentText    = text;
+          this.actions.style.display = 'flex';
+
+          Storage.addItem({
+            text, timestamp: Date.now(),
+            size, colorDark, colorLight,
+            dataUrl: this.currentDataUrl
+          });
+
+          Toast.show('QR-код сгенерирован', 'success');
+          if (onDone) onDone();
+        });
+      }
+      
+      download() {
+        if (!this.currentDataUrl) return;
+        
+        const link = document.createElement('a');
+        link.href = this.currentDataUrl;
+        link.download = `qr-${Date.now()}.png`;
+        link.click();
+        Toast.show('Скачивание началось', 'success');
+      }
+
+      async copyToClipboard() {
+        if (!this.currentDataUrl) return;
+        
+        try {
+          const response = await fetch(this.currentDataUrl);
+          const blob = await response.blob();
+          await navigator.clipboard.write([
+            new ClipboardItem({ 'image/png': blob })
+          ]);
+          Toast.show('Изображение скопировано', 'success');
+        } catch {
+          Toast.show('Не удалось скопировать', 'error');
+        }
+      }
+
+      restoreFromHistory(item) {
+        document.getElementById('qrText').value = item.text;
+        document.getElementById('qrSize').value = item.size || CONFIG.DEFAULT_SIZE;
+        document.getElementById('qrColorDark').value = item.colorDark || CONFIG.DEFAULT_COLOR_DARK;
+        document.getElementById('qrColorLight').value = item.colorLight || CONFIG.DEFAULT_COLOR_LIGHT;
+        
+        this.preview.innerHTML = '';
+        this.preview.classList.add('preview--ready');
+        
+        const img = document.createElement('img');
+        img.src = item.dataUrl;
+        img.classList.add('preview__canvas');
+        img.alt = `QR-код для: ${item.text}`;
+        this.preview.appendChild(img);
+        
+        this.currentDataUrl = item.dataUrl;
+        this.currentText = item.text;
+        this.actions.style.display = 'flex';
+        
+        // Переключаем на таб генератора
+        document.getElementById('tab-generate').click();
+      }
+    }
+
+    /**
+     * ============================================
+     * QR SCANNER (Только загрузка файла, без камеры)
+     * ============================================
+     */
+    class QRScanner {
+      constructor() {
+        this.dropzone = document.getElementById('dropzone');
+        this.fileInput = document.getElementById('fileInput');
+        this.canvas = document.getElementById('scanCanvas');
+        this.ctx = this.canvas.getContext('2d', { willReadFrequently: true });
+        this.resultBox = document.getElementById('scanResult');
+        this.resultText = document.getElementById('scanResultText');
+        this.btnOpenLink = document.getElementById('btnOpenLink');
+        
+        this.bindEvents();
+      }
+
+      bindEvents() {
+        // Клик по зоне
+        this.dropzone.addEventListener('click', () => this.fileInput.click());
+        
+        // Клавиатура
+        this.dropzone.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            this.fileInput.click();
+          }
+        });
+        
+        // Выбор файла
+        this.fileInput.addEventListener('change', (e) => {
+          const file = e.target.files[0];
+          if (file) this.processFile(file);
+        });
+        
+        // Drag & Drop
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+          this.dropzone.addEventListener(eventName, (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          });
+        });
+        
+        ['dragenter', 'dragover'].forEach(eventName => {
+          this.dropzone.addEventListener(eventName, () => {
+            this.dropzone.classList.add('dropzone--dragover');
+          });
+        });
+        
+        ['dragleave', 'drop'].forEach(eventName => {
+          this.dropzone.addEventListener(eventName, () => {
+            this.dropzone.classList.remove('dropzone--dragover');
+          });
+        });
+        
+        this.dropzone.addEventListener('drop', (e) => {
+          const file = e.dataTransfer.files[0];
+          if (file && file.type.startsWith('image/')) {
+            this.processFile(file);
+          } else {
+            Toast.show('Пожалуйста, загрузите изображение', 'warning');
+          }
+        });
+      }
+
+      processFile(file) {
+        if (!file.type.startsWith('image/')) {
+          Toast.show('Нужен файл изображения', 'warning');
+          return;
+        }
+
+        const img = new Image();
+        img.onload = () => {
+          this.decodeImage(img);
+          URL.revokeObjectURL(img.src);
+        };
+        img.onerror = () => {
+          Toast.show('Не удалось загрузить изображение', 'error');
+        };
+        img.src = URL.createObjectURL(file);
+      }
+
+      decodeImage(img) {
+        this.canvas.width = img.width;
+        this.canvas.height = img.height;
+        this.ctx.drawImage(img, 0, 0);
+        
+        const imageData = this.ctx.getImageData(0, 0, this.canvas.width, this.canvas.height);
+        
+        try {
+          const code = jsQR(imageData.data, imageData.width, imageData.height, {
+            inversionAttempts: 'attemptBoth'
+          });
+          
+          console.log('jsQR result:', code); // ← ДОБАВЬ ЭТО
+          
+          if (code && code.data) {
+            this.showResult(code.data);
+            Toast.show('QR-код распознан', 'success');
+          } else {
+            this.showResult(null);
+            Toast.show('QR-код не найден', 'warning');
+          }
+        } catch (err) {
+          console.error(err);
+          Toast.show('Ошибка при сканировании', 'error');
+        }
+      }
+      showResult(text) {
+        if (!text) {
+          this.resultBox.style.display = 'none';
+          this.resultBox.classList.remove('is-visible');
+          this.resultText.textContent = '';
+          this.btnOpenLink.style.display = 'none';
+          return;
+        }
+
+        Storage.addScanItem({ text, timestamp: Date.now() });
+        if (this.onScan) this.onScan(); 
+        
+        this.resultText.textContent = text;
+        this.resultBox.style.display = 'block';
+        this.resultBox.classList.add('is-visible');
+        
+        const isUrl = /^https?:\/\//i.test(text);
+        this.btnOpenLink.style.display = isUrl ? 'inline-flex' : 'none';
+        if (isUrl) {
+          this.btnOpenLink.onclick = () => window.open(text, '_blank', 'noopener,noreferrer');
+        }
+      }
+
+      copyResult() {
+        const text = this.resultText.textContent;
+        if (!text) return;
+        
+        navigator.clipboard.writeText(text).then(() => {
+          Toast.show('Текст скопирован', 'success');
+        }).catch(() => {
+          // Fallback
+          const textarea = document.createElement('textarea');
+          textarea.value = text;
+          textarea.style.position = 'fixed';
+          textarea.style.opacity = '0';
+          document.body.appendChild(textarea);
+          textarea.select();
+          document.execCommand('copy');
+          document.body.removeChild(textarea);
+          Toast.show('Текст скопирован', 'success');
+        });
+      }
+    }
+
+    /**
+     * ============================================
+     * HISTORY RENDERER
+     * ============================================
+     */
+    class HistoryRenderer {
+      constructor(generator) {
+        this.generator = generator;
+        this.list = document.getElementById('historyList');
+        this.section = document.getElementById('historySection');
+        this.clearBtn = document.getElementById('btnClearHistory');
+        
+        this.clearBtn.addEventListener('click', () => this.clear());
+        this.render();
+      }
+
+      render() {
+        const history = Storage.getHistory();
+        
+        if (history.length === 0) {
+          this.list.innerHTML = '<div class="history__empty" role="listitem">История пуста</div>';
+          return;
+        }
+        
+        this.list.innerHTML = history.map((item, index) => {
+          const date = new Date(item.timestamp).toLocaleString('ru-RU', {
+            day: 'numeric',
+            month: 'short',
+            hour: '2-digit',
+            minute: '2-digit'
+          });
+          
+          return `
+            <div class="history__item" role="listitem">
+              <img src="${item.dataUrl}" alt="" class="history__thumb" loading="lazy">
+              <div class="history__info">
+                <div class="history__text" title="${this.escapeHtml(item.text)}">${this.escapeHtml(item.text)}</div>
+                <div class="history__meta">${date} • ${item.size || 256}px</div>
+              </div>
+              <div class="history__actions">
+                <button 
+                  class="btn btn--secondary btn--icon" 
+                  aria-label="Использовать снова"
+                  data-index="${index}"
+                  title="Использовать снова"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <polyline points="1 4 1 10 7 10"/>
+                    <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+        
+        // Делегирование событий
+        this.list.querySelectorAll('button[data-index]').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            const idx = parseInt(e.currentTarget.dataset.index);
+            const history = Storage.getHistory();
+            if (history[idx]) {
+              this.generator.restoreFromHistory(history[idx]);
+            }
+          });
+        });
+      }
+
+      escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+      }
+
+      clear() {
+        if (confirm('Очистить всю историю?')) {
+          Storage.clear();
+          this.render();
+          Toast.show('История очищена', 'success');
+        }
+      }
+    }
+
+    /**
+     * ============================================
+     * APP (Инициализация и события)
+     * ============================================
+     */
+    class ScanHistoryRenderer {
+      constructor(scanner) {
+        this.list = document.getElementById('scanHistoryList');
+        this.clearBtn = document.getElementById('btnClearScanHistory');
+
+        this.clearBtn.addEventListener('click', () => {
+          if (confirm('Очистить историю сканирований?')) {
+            Storage.clearScan();
+            this.render();
+            Toast.show('История очищена', 'success');
+          }
+        });
+
+        // Колбэк от сканера
+        scanner.onScan = () => this.render();
+
+        this.render();
+      }
+
+      render() {
+        const history = Storage.getScanHistory();
+
+        if (history.length === 0) {
+          this.list.innerHTML = '<div class="history__empty" role="listitem">История пуста</div>';
+          return;
+        }
+
+        this.list.innerHTML = history.map(item => {
+          const date = new Date(item.timestamp).toLocaleString('ru-RU', {
+            day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
+          });
+          const isUrl = /^https?:\/\//i.test(item.text);
+          const escaped = item.text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+          return `
+            <div class="history__item" role="listitem">
+              <div style="width:48px;height:48px;display:flex;align-items:center;justify-content:center;
+                  background:var(--color-surface);border:1px solid var(--color-border);
+                  border-radius:var(--radius-sm);flex-shrink:0;font-size:1.5rem;">
+                ${isUrl ? '🔗' : '📄'}
+              </div>
+              <div class="history__info">
+                <div class="history__text" title="${escaped}">${escaped}</div>
+                <div class="history__meta">${date}</div>
+              </div>
+              <div class="history__actions">
+                <button class="btn btn--secondary btn--icon"
+                  aria-label="Копировать"
+                  title="Копировать"
+                  data-text="${escaped}">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+                  </svg>
+                </button>
+              </div>
+            </div>`;
+        }).join('');
+
+        this.list.querySelectorAll('button[data-text]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            navigator.clipboard.writeText(btn.dataset.text)
+              .then(() => Toast.show('Скопировано', 'success'))
+              .catch(() => Toast.show('Ошибка', 'error'));
+          });
+        });
+      }
+    }
+    class App {
+      constructor() {
+        this.generator = new QRGenerator();
+        this.scanner = new QRScanner();
+        this.history = new HistoryRenderer(this.generator);
+        this.scanHistory = new ScanHistoryRenderer(this.scanner);
+        this.theme = new ThemeManager();
+        
+        this.initTabs();
+        this.bindEvents();
+        
+        // Рендерим историю при фокусе (если изменилось в другой вкладке)
+        window.addEventListener('focus', () => this.history.render());
+      }
+
+      initTabs() {
+        const tabs = document.querySelectorAll('[role="tab"]');
+        const panels = document.querySelectorAll('[role="tabpanel"]');
+        
+        tabs.forEach(tab => {
+          tab.addEventListener('click', () => {
+            const targetId = tab.getAttribute('aria-controls');
+            
+            tabs.forEach(t => {
+              const selected = t === tab;
+              t.setAttribute('aria-selected', selected);
+              t.setAttribute('tabindex', selected ? '0' : '-1');
+            });
+            
+            panels.forEach(p => {
+              const isTarget = p.id === targetId;
+              p.classList.toggle('tabs__panel--active', isTarget);
+              p.hidden = !isTarget;
+            });
+          });
+          
+          // Клавиатурная навигация стрелками
+          tab.addEventListener('keydown', (e) => {
+            let index = Array.from(tabs).indexOf(tab);
+            if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+              index = (index + 1) % tabs.length;
+            } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+              index = (index - 1 + tabs.length) % tabs.length;
+            } else {
+              return;
+            }
+            e.preventDefault();
+            tabs[index].focus();
+            tabs[index].click();
+          });
+        });
+      }
+
+      bindEvents() {
+        // Генерация
+        document.getElementById('btnGenerate').addEventListener('click', () => {
+          const text = document.getElementById('qrText').value;
+          const options = {
+            size: document.getElementById('qrSize').value,
+            colorDark: document.getElementById('qrColorDark').value,
+            colorLight: document.getElementById('qrColorLight').value
+          };
+          
+          if (this.generator.generate(text, options)) {
+            this.history.render();
+          }
+        });
+        
+        // Enter в textarea (Ctrl+Enter)
+        document.getElementById('qrText').addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            document.getElementById('btnGenerate').click();
+          }
+        });
+        
+        // Действия
+        document.getElementById('btnDownload').addEventListener('click', () => {
+          this.generator.download();
+        });
+        
+        document.getElementById('btnCopyImage').addEventListener('click', () => {
+          this.generator.copyToClipboard();
+        });
+        
+        document.getElementById('btnCopyResult').addEventListener('click', () => {
+          this.scanner.copyResult();
+        });
+      }
+    }
+
+    // Старт
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', () => new App());
+    } else {
+      new App();
+    }
+  </script>
+</body>
+</html>
